@@ -1,0 +1,4 @@
+# dsh-update-checker bundle patch: mounts the update-checker row (host + browser halves).
+- insert:
+    - id: dsh-update-checker
+      name: dsh-update-checker

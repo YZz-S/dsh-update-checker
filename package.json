@@ -1,21 +1,47 @@
 {
   "name": "dsh-update-checker",
   "version": "0.1.0",
-  "private": true,
-  "description": "DeepSeek Harness (dsh) 更新检查插件：顶栏显示当前版本，自动检查 npm 最新版本，有新版本时提示升级。",
+  "description": "DeepSeek Harness (dsh) 更新检查插件：会话顶栏显示当前版本，自动检查 npm 最新版本，有新版本时提示升级。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "host.js",
+    "client.js",
+    "README.md",
+    "LICENSE"
+  ],
   "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
   "keywords": [
     "deepseek-harness",
     "dsh",
+    "dsh-plugin",
     "cordis",
     "plugin",
     "updater",
     "update-checker"
   ],
-  "files": [
-    "host.js",
-    "client.js",
-    "README.md",
-    "LICENSE"
-  ]
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
 }
