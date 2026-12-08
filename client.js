@@ -6,8 +6,9 @@
 //   - 已是最新 → 徽章显示“已经是最新版本”
 //   - 有新版本 → 徽章显示“更新到 vX.Y.Z”并亮红点
 //   - 检查失败 → 徽章变红显示“检查失败”，面板展示逐级诊断日志
-//   - 检查中 → 徽章图标旋转 + 文案“正在检查…”，面板按钮同态，避免分不清是否在查
-//   - 点击徽章 → 重新检查并弹出对比面板（当前版本 / 最新版本 / 状态 / 升级指引）
+//   - 检查中 → 徽章图标旋转 + 文案“正在检查…”，面板按钮同态，且至少转满 MIN_SPIN_MS
+//   - 本机识别不到当前版本但拿到最新版 → 徽章显示“最新 vX.Y.Z”，不再退回“检查更新”
+//   - 点击徽章 → 重新检查并弹出对比面板（当前版本 / 最新版本 / 最近检查 / 状态 / 升级指引）
 // 说明：仅使用 React（createElement）、host.call、styles.insert 与 slots 服务，
 //       无任何全局 DOM 操作；样式使用主题变量自动适配深浅色。
 // ---------------------------------------------------------------------------
@@ -16,6 +17,10 @@ return {
     const slots = ctx.get('slots')
     if (slots === undefined) return
 
+    // 用户点击触发的检查至少让动画转够一圈，否则请求几百毫秒就回来，
+    // 视觉上只是一闪，用户分不清到底查没查。
+    const MIN_SPIN_MS = 900
+
     styles.insert([
       '.dsh-upc-root{position:relative;display:inline-flex;align-items:center}',
       '.dsh-upc-badge{color:var(--dsw-alias-label-primary);cursor:pointer;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;align-items:center;gap:5px;height:26px;padding:0 10px;font-family:inherit;font-size:12px;line-height:16px;display:inline-flex;position:relative;white-space:nowrap}',
@@ -23,7 +28,7 @@ return {
       '.dsh-upc-badge[aria-busy="true"]{cursor:progress}',
       '.dsh-upc-badge-error{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}',
       '@keyframes dsh-upc-spin{to{transform:rotate(360deg)}}',
-      '.dsh-upc-spin{animation:dsh-upc-spin .8s linear infinite;transform-origin:50% 50%}',
+      '.dsh-upc-spin{animation:dsh-upc-spin .7s linear infinite;transform-origin:50% 50%}',
       '@media (prefers-reduced-motion:reduce){.dsh-upc-spin{animation:none;opacity:.65}}',
       '.dsh-upc-badgeLabel{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}',
       '.dsh-upc-dot{position:absolute;top:-4px;right:-4px;width:10px;height:10px;background:var(--dsw-alias-state-error-primary);border:2px solid var(--dsw-alias-bg-base);border-radius:50%;box-sizing:content-box}',
@@ -74,6 +79,15 @@ return {
       )
     }
 
+    function clockText(timestamp) {
+      if (timestamp === null || timestamp === undefined) return '—'
+      try {
+        return new Date(timestamp).toLocaleTimeString(undefined, { hour12: false })
+      } catch (err) {
+        return '—'
+      }
+    }
+
     function UpdateBadge() {
       const [open, setOpen] = React.useState(false)
       // 正在进行的检查请求数：>0 即「检查中」。
@@ -82,17 +96,26 @@ return {
       const checking = pending > 0
       const [result, setResult] = React.useState(null)
       const [error, setError] = React.useState(null)
+      const [checkedAt, setCheckedAt] = React.useState(null)
       const [anchor, setAnchor] = React.useState(null)
       const badgeRef = React.useRef(null)
       const aliveRef = React.useRef(true)
+
+      // 检查失败 = 网络/接口报错，或者拿到了响应但里面没有最新版本。
+      // 两者都必须让徽章明确变红，否则会退回「检查更新」，看起来像没查过。
+      const failed = error !== null || (result !== null && !result.latest)
 
       React.useEffect(() => {
         aliveRef.current = true
         return () => { aliveRef.current = false }
       }, [])
 
-      // force 仅对安装版 Host 有意义（跳过 60s 缓存）；动态版 Host 每次都真查，参数省略。
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+      // force 仅对安装版 Host 有意义（跳过 60s 缓存）；动态版 Host 每次都真查。
+      // 且保证加载动画至少转满 MIN_SPIN_MS，避免「一闪而过」。
       const runCheck = React.useCallback(async (force) => {
+        const startedAt = Date.now()
         setPending((n) => n + 1)
         try {
           const data = await host.call('check-update', force ? { force: true } : {})
@@ -105,6 +128,11 @@ return {
         } catch (err) {
           setError(String((err && err.message) || err))
         } finally {
+          if (aliveRef.current) setCheckedAt(Date.now())
+          if (force) {
+            const remaining = MIN_SPIN_MS - (Date.now() - startedAt)
+            if (remaining > 0) await sleep(remaining)
+          }
           if (aliveRef.current) setPending((n) => Math.max(0, n - 1))
         }
       }, [])
@@ -118,15 +146,17 @@ return {
       const latest = result ? result.latest : null
       const newer = !!(current && latest && current !== latest)
 
-      // 徽章文案：检查中 → “正在检查…”（优先级最高，点击后立刻可见）；
-      // 否则依次是 检查失败 / 已是最新 / 更新到 vX.Y.Z / 检查更新。
+      // 徽章文案优先级：检查中 → 检查失败 → 已是最新 / 更新到 vX →
+      // 只知道最新版本（本机识别不到当前版本）→ 检查更新。
       const badgeText = checking
         ? '正在检查…'
-        : error !== null
+        : failed
           ? '检查失败'
           : current && latest
             ? (current === latest ? '已经是最新版本' : '更新到 v' + latest)
-            : '检查更新'
+            : latest
+              ? '最新 v' + latest
+              : '检查更新'
 
       let statusText = '尚未检查'
       let statusTone = 'neutral'
@@ -138,16 +168,16 @@ return {
         statusTone = 'error'
       } else if (result) {
         if (!latest) {
-          statusText = '无法获取最新版本'
+          statusText = '获取最新版本失败，展开下方诊断查看具体原因'
+          statusTone = 'error'
+        } else if (!current) {
+          statusText = '最新版本 v' + latest + '，但本机未识别到当前安装版本'
           statusTone = 'warn'
-        } else if (current && current === latest) {
+        } else if (current === latest) {
           statusText = '已经是最新版本 ✓'
           statusTone = 'ok'
-        } else if (current && current !== latest) {
-          statusText = '发现新版本 v' + latest
-          statusTone = 'warn'
         } else {
-          statusText = '无法确定更新状态'
+          statusText = '发现新版本 v' + latest + '（当前 v' + current + '）'
           statusTone = 'warn'
         }
       }
@@ -191,6 +221,7 @@ return {
         React.createElement('div', { className: 'dsh-upc-body' },
           React.createElement(VersionRow, { label: '当前版本', value: current || '未知' }),
           React.createElement(VersionRow, { label: '最新版本', value: latest || '未知' }),
+          React.createElement(VersionRow, { label: '最近检查', value: checking ? '进行中…' : clockText(checkedAt) }),
           React.createElement('p', {
             className: 'dsh-upc-status dsh-upc-tone-' + statusTone,
             role: 'status',
@@ -199,6 +230,8 @@ return {
           }, statusText),
           newer && React.createElement('p', { className: 'dsh-upc-hint' },
             '升级方式：npm install -g @deepseek-ai/dsh@latest 后重启 dsh。'),
+          !current && latest && !checking && React.createElement('p', { className: 'dsh-upc-hint' },
+            '本机未识别到当前安装位置，可用 `dsh --version` 对照上面的最新版本。'),
           diagText && React.createElement('pre', { className: 'dsh-upc-diag' }, diagText),
           React.createElement('div', { className: 'dsh-upc-actions' },
             React.createElement('button', {
@@ -220,9 +253,9 @@ return {
         React.createElement('button', {
           type: 'button',
           ref: badgeRef,
-          className: error !== null && !checking ? 'dsh-upc-badge dsh-upc-badge-error' : 'dsh-upc-badge',
-          title: checking ? '正在检查 DeepSeek Harness 更新…' : '检查 DeepSeek Harness 更新',
-          'aria-label': checking ? '正在检查 DeepSeek Harness 更新' : '检查 DeepSeek Harness 更新',
+          className: failed && !checking ? 'dsh-upc-badge dsh-upc-badge-error' : 'dsh-upc-badge',
+          title: checking ? '正在检查 DeepSeek Harness 更新…' : '检查 DeepSeek Harness 更新（' + badgeText + '）',
+          'aria-label': checking ? '正在检查 DeepSeek Harness 更新' : '检查 DeepSeek Harness 更新，当前状态：' + badgeText,
           'aria-busy': checking ? 'true' : undefined,
           'aria-expanded': open,
           onClick: toggle,

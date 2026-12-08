@@ -20,7 +20,7 @@
   - Up to date → shows "Already up to date"
   - New version available → shows "Update to vX.Y.Z" with a red dot in the top-right corner
   - Check failed → badge turns red and shows "Check failed"
-- **In-progress state**: while a check is running the badge icon spins and the label switches to "Checking…" (the panel's button is disabled and shows the same spinner), so it is obvious whether a check is really happening
+- **In-progress state**: while a check is running the badge icon spins and the label switches to "Checking…", held for at least ~0.9s so a fast response cannot flash past; the panel's button is disabled with the same spinner, and the panel shows a "last checked" time
 - **Comparison panel**: clicking the badge re-checks immediately and opens a panel showing current version / latest version / update status / upgrade instructions
 - **Step-by-step diagnostics**: on failure the panel shows a diagnostics block (the concrete probe record for each step of current & latest version detection) for quick troubleshooting
 
@@ -82,7 +82,7 @@ Results are cached for 60 seconds; clicking "Re-check" on the badge skips the ca
 
 ### Known Limitations
 
-- Current-version detection depends on the install location; on failure the panel diagnostics block gives the concrete reason
+- Current-version detection depends on the install location: the plugin derives it from the running entry script, `npm_config_prefix`, `~/.local`, `~/.npm-global` and the common global prefixes; if all of them miss, the badge shows "latest vX.Y.Z" (not a silent fallback) and the panel states that the local version was not detected
 - The badge lives in the session top bar; blank new sessions (no title bar) do not show it
 - It checks the version of DeepSeek Harness (`@deepseek-ai/dsh`) itself, not this plugin
 
@@ -115,7 +115,7 @@ DeepSeek Harness（dsh）Web GUI 的更新检查插件：在会话顶栏显示�
   - 已是最新 → 显示「已经是最新版本」
   - 有新版本 → 显示「更新到 vX.Y.Z」并在右上角亮红点
   - 检查失败 → 徽章变红显示「检查失败」
-- **检查中加载态**：检查进行时徽章图标旋转、文案变为「正在检查…」，面板里的「重新检查」按钮同步禁用并显示旋转图标，一眼就能看出是否在检查
+- **检查中加载态**：检查进行时徽章图标旋转、文案变为「正在检查…」，且至少转满约 0.9 秒再收尾（避免请求过快一闪而过）；面板里的「重新检查」按钮同步禁用并显示旋转图标，面板还会显示「最近检查」时间
 - **对比面板**：点击徽章立即重新检查并弹出面板，显示当前版本 / 最新版本 / 更新状态 / 升级指引
 - **逐级诊断**：检查失败时面板展示诊断块（当前版本与最新版本每一步探测的具体记录），便于快速定位
 
@@ -177,7 +177,7 @@ dsh plugin --profile web add github:<你的用户名>/DeepSeekHarnessPlugins#pat
 
 ### 已知限制
 
-- 当前版本探测依赖安装位置，探测失败时面板诊断块会给出具体原因
+- 当前版本探测依赖安装位置：会从运行中的入口脚本、`npm_config_prefix`、`~/.local`、`~/.npm-global` 与常见全局前缀逐一尝试；全都命中不了时徽章显示「最新 vX.Y.Z」并在面板说明未识别到本机版本，不会静默退回「检查更新」
 - 徽章位于会话顶栏；空白新会话（无标题栏）不显示
 - 检查的是 DeepSeek Harness（`@deepseek-ai/dsh`）自身的版本，不是本插件版本
 

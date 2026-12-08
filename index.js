@@ -8,8 +8,9 @@
  * Node 内置模块与全局 fetch，因此不再需要动态插件（host.js）的
  * 子进程 node -e 探测方案。
  */
-import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, readdirSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 
 export const name = 'dsh-update-checker'
 export const inject = ['webServer']
@@ -30,11 +31,41 @@ function versionFromFile(file) {
   }
 }
 
+// 从正在运行的 dsh 入口脚本反推安装位置：
+// <prefix>/lib/node_modules/@deepseek-ai/dsh/lib/bin.js → <prefix>/lib/node_modules/@deepseek-ai/dsh/package.json
+function entryCandidates() {
+  const entry = process.argv[1]
+  if (typeof entry !== 'string' || entry.length === 0) return []
+  try {
+    const real = realpathSync(entry)
+    return [join(dirname(real), '..', 'package.json')]
+  } catch (error) {
+    return []
+  }
+}
+
+// 常见全局前缀（含 npm 自定义前缀与用户级 ~/.local）。
+function prefixCandidates() {
+  const out = []
+  const prefix = process.env.npm_config_prefix
+  if (typeof prefix === 'string' && prefix.length > 0) {
+    out.push(join(prefix, 'lib', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'))
+  }
+  try {
+    out.push(join(homedir(), '.local', 'lib', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'))
+    out.push(join(homedir(), '.npm-global', 'lib', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'))
+  } catch (error) { /* homedir 不可用时忽略 */ }
+  return out
+}
+
 function currentCandidates() {
   return [
     join(process.cwd(), 'node_modules', '@deepseek-ai', 'dsh', 'package.json'),
+    ...entryCandidates(),
+    ...prefixCandidates(),
     '/usr/local/lib/node_modules/@deepseek-ai/dsh/package.json',
     '/opt/homebrew/lib/node_modules/@deepseek-ai/dsh/package.json',
+    '/usr/lib/node_modules/@deepseek-ai/dsh/package.json',
   ]
 }
 

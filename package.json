@@ -1,6 +1,6 @@
 {
   "name": "dsh-update-checker",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "DeepSeek Harness (dsh) 更新检查插件：会话顶栏显示当前版本，自动检查 npm 最新版本，有新版本时提示升级。",
   "type": "module",
   "main": "index.js",
