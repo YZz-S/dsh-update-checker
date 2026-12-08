@@ -20,6 +20,7 @@
   - Up to date → shows "Already up to date"
   - New version available → shows "Update to vX.Y.Z" with a red dot in the top-right corner
   - Check failed → badge turns red and shows "Check failed"
+- **In-progress state**: while a check is running the badge icon spins and the label switches to "Checking…" (the panel's button is disabled and shows the same spinner), so it is obvious whether a check is really happening
 - **Comparison panel**: clicking the badge re-checks immediately and opens a panel showing current version / latest version / update status / upgrade instructions
 - **Step-by-step diagnostics**: on failure the panel shows a diagnostics block (the concrete probe record for each step of current & latest version detection) for quick troubleshooting
 
@@ -114,6 +115,7 @@ DeepSeek Harness（dsh）Web GUI 的更新检查插件：在会话顶栏显示�
   - 已是最新 → 显示「已经是最新版本」
   - 有新版本 → 显示「更新到 vX.Y.Z」并在右上角亮红点
   - 检查失败 → 徽章变红显示「检查失败」
+- **检查中加载态**：检查进行时徽章图标旋转、文案变为「正在检查…」，面板里的「重新检查」按钮同步禁用并显示旋转图标，一眼就能看出是否在检查
 - **对比面板**：点击徽章立即重新检查并弹出面板，显示当前版本 / 最新版本 / 更新状态 / 升级指引
 - **逐级诊断**：检查失败时面板展示诊断块（当前版本与最新版本每一步探测的具体记录），便于快速定位
 

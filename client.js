@@ -6,6 +6,7 @@
 //   - 已是最新 → 徽章显示“已经是最新版本”
 //   - 有新版本 → 徽章显示“更新到 vX.Y.Z”并亮红点
 //   - 检查失败 → 徽章变红显示“检查失败”，面板展示逐级诊断日志
+//   - 检查中 → 徽章图标旋转 + 文案“正在检查…”，面板按钮同态，避免分不清是否在查
 //   - 点击徽章 → 重新检查并弹出对比面板（当前版本 / 最新版本 / 状态 / 升级指引）
 // 说明：仅使用 React（createElement）、host.call、styles.insert 与 slots 服务，
 //       无任何全局 DOM 操作；样式使用主题变量自动适配深浅色。
@@ -19,7 +20,11 @@ return {
       '.dsh-upc-root{position:relative;display:inline-flex;align-items:center}',
       '.dsh-upc-badge{color:var(--dsw-alias-label-primary);cursor:pointer;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;align-items:center;gap:5px;height:26px;padding:0 10px;font-family:inherit;font-size:12px;line-height:16px;display:inline-flex;position:relative;white-space:nowrap}',
       '.dsh-upc-badge:hover{background:var(--dsw-alias-interactive-bg-hover-solid)}',
+      '.dsh-upc-badge[aria-busy="true"]{cursor:progress}',
       '.dsh-upc-badge-error{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}',
+      '@keyframes dsh-upc-spin{to{transform:rotate(360deg)}}',
+      '.dsh-upc-spin{animation:dsh-upc-spin .8s linear infinite;transform-origin:50% 50%}',
+      '@media (prefers-reduced-motion:reduce){.dsh-upc-spin{animation:none;opacity:.65}}',
       '.dsh-upc-badgeLabel{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}',
       '.dsh-upc-dot{position:absolute;top:-4px;right:-4px;width:10px;height:10px;background:var(--dsw-alias-state-error-primary);border:2px solid var(--dsw-alias-bg-base);border-radius:50%;box-sizing:content-box}',
       '.dsh-upc-panel{z-index:30;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);width:420px;max-width:calc(100vw - 24px);max-height:70vh;box-shadow:var(--dsw-shadow-lv2);border-radius:12px;flex-direction:column;display:flex;position:fixed;overflow:hidden}',
@@ -38,13 +43,13 @@ return {
       '.dsh-upc-tone-neutral{color:var(--dsw-alias-label-secondary)}',
       '.dsh-upc-hint{color:var(--dsw-alias-label-secondary);margin:8px 0 0;font-size:12px;line-height:18px}',
       '.dsh-upc-actions{justify-content:flex-end;gap:8px;margin-top:10px;display:flex}',
-      '.dsh-upc-btn{color:var(--dsw-alias-label-primary);cursor:pointer;background:var(--dsw-alias-interactive-bg-hover);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:4px 12px;font-family:inherit;font-size:12px;line-height:20px}',
+      '.dsh-upc-btn{color:var(--dsw-alias-label-primary);cursor:pointer;background:var(--dsw-alias-interactive-bg-hover);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:4px 12px;font-family:inherit;font-size:12px;line-height:20px;display:inline-flex;align-items:center;gap:5px}',
       '.dsh-upc-btn:hover{background:var(--dsw-alias-interactive-bg-hover-solid)}',
       '.dsh-upc-btn:disabled{opacity:.5;cursor:default}',
       '.dsh-upc-diag{margin-top:10px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);padding:6px 8px;color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;line-height:15px;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-all}',
     ].join('\n'))
 
-    function RefreshIcon() {
+    function RefreshIcon(props) {
       return React.createElement('svg', {
         width: 13,
         height: 13,
@@ -55,6 +60,7 @@ return {
         strokeLinecap: 'round',
         strokeLinejoin: 'round',
         'aria-hidden': true,
+        className: props && props.spinning ? 'dsh-upc-spin' : undefined,
       },
         React.createElement('path', { d: 'M21 12a9 9 0 1 1-2.64-6.36' }),
         React.createElement('path', { d: 'M21 3v6h-6' }),
@@ -70,16 +76,26 @@ return {
 
     function UpdateBadge() {
       const [open, setOpen] = React.useState(false)
-      const [checking, setChecking] = React.useState(false)
+      // 正在进行的检查请求数：>0 即「检查中」。
+      // 用计数而不是布尔量，页面加载的静默检查与用户点击触发的检查可以叠加而不互相吞掉状态。
+      const [pending, setPending] = React.useState(0)
+      const checking = pending > 0
       const [result, setResult] = React.useState(null)
       const [error, setError] = React.useState(null)
       const [anchor, setAnchor] = React.useState(null)
       const badgeRef = React.useRef(null)
+      const aliveRef = React.useRef(true)
 
-      const runCheck = React.useCallback(async (silent) => {
-        if (!silent) setChecking(true)
+      React.useEffect(() => {
+        aliveRef.current = true
+        return () => { aliveRef.current = false }
+      }, [])
+
+      // force 仅对安装版 Host 有意义（跳过 60s 缓存）；动态版 Host 每次都真查，参数省略。
+      const runCheck = React.useCallback(async (force) => {
+        setPending((n) => n + 1)
         try {
-          const data = await host.call('check-update', {})
+          const data = await host.call('check-update', force ? { force: true } : {})
           if (data && typeof data === 'object') {
             setResult(data)
             setError(typeof data.error === 'string' && data.error ? data.error : null)
@@ -89,22 +105,23 @@ return {
         } catch (err) {
           setError(String((err && err.message) || err))
         } finally {
-          if (!silent) setChecking(false)
+          if (aliveRef.current) setPending((n) => Math.max(0, n - 1))
         }
       }, [])
 
-      // 页面加载（组件挂载）时自动检查一次
+      // 页面加载（组件挂载）时静默检查一次（走 Host 缓存）
       React.useEffect(() => {
-        runCheck(true)
+        runCheck(false)
       }, [runCheck])
 
       const current = result ? result.current : null
       const latest = result ? result.latest : null
       const newer = !!(current && latest && current !== latest)
 
-      // 徽章文案：已是最新 → 显示“已经是最新版本”；有新版本 → “更新到 vX.Y.Z”
-      const badgeText = checking && result === null
-        ? '检查中…'
+      // 徽章文案：检查中 → “正在检查…”（优先级最高，点击后立刻可见）；
+      // 否则依次是 检查失败 / 已是最新 / 更新到 vX.Y.Z / 检查更新。
+      const badgeText = checking
+        ? '正在检查…'
         : error !== null
           ? '检查失败'
           : current && latest
@@ -149,7 +166,7 @@ return {
         if (next) {
           const rect = badgeRef.current ? badgeRef.current.getBoundingClientRect() : null
           setAnchor(rect ? { top: rect.bottom + 6, left: rect.left } : { top: 12, left: 12 })
-          runCheck(false)
+          runCheck(true)
         }
         setOpen(next)
       }
@@ -174,7 +191,12 @@ return {
         React.createElement('div', { className: 'dsh-upc-body' },
           React.createElement(VersionRow, { label: '当前版本', value: current || '未知' }),
           React.createElement(VersionRow, { label: '最新版本', value: latest || '未知' }),
-          React.createElement('p', { className: 'dsh-upc-status dsh-upc-tone-' + statusTone }, statusText),
+          React.createElement('p', {
+            className: 'dsh-upc-status dsh-upc-tone-' + statusTone,
+            role: 'status',
+            'aria-live': 'polite',
+            'aria-busy': checking ? 'true' : undefined,
+          }, statusText),
           newer && React.createElement('p', { className: 'dsh-upc-hint' },
             '升级方式：npm install -g @deepseek-ai/dsh@latest 后重启 dsh。'),
           diagText && React.createElement('pre', { className: 'dsh-upc-diag' }, diagText),
@@ -183,8 +205,12 @@ return {
               type: 'button',
               className: 'dsh-upc-btn',
               disabled: checking,
-              onClick: () => runCheck(false),
-            }, checking ? '检查中…' : '重新检查'),
+              'aria-busy': checking ? 'true' : undefined,
+              onClick: () => runCheck(true),
+            },
+              checking && React.createElement(RefreshIcon, { spinning: true }),
+              React.createElement('span', null, checking ? '检查中…' : '重新检查'),
+            ),
           ),
         ),
       )
@@ -194,14 +220,15 @@ return {
         React.createElement('button', {
           type: 'button',
           ref: badgeRef,
-          className: error !== null ? 'dsh-upc-badge dsh-upc-badge-error' : 'dsh-upc-badge',
-          title: '检查 DeepSeek Harness 更新',
-          'aria-label': '检查 DeepSeek Harness 更新',
+          className: error !== null && !checking ? 'dsh-upc-badge dsh-upc-badge-error' : 'dsh-upc-badge',
+          title: checking ? '正在检查 DeepSeek Harness 更新…' : '检查 DeepSeek Harness 更新',
+          'aria-label': checking ? '正在检查 DeepSeek Harness 更新' : '检查 DeepSeek Harness 更新',
+          'aria-busy': checking ? 'true' : undefined,
           'aria-expanded': open,
           onClick: toggle,
         },
-          React.createElement(RefreshIcon, null),
-          React.createElement('span', { className: 'dsh-upc-badgeLabel' }, badgeText),
+          React.createElement(RefreshIcon, { spinning: checking }),
+          React.createElement('span', { className: 'dsh-upc-badgeLabel', 'aria-live': 'polite' }, badgeText),
           newer && React.createElement('span', { className: 'dsh-upc-dot', title: '发现新版本：' + latest }),
         ),
       )
